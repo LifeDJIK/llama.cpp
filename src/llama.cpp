@@ -19,6 +19,7 @@
 #include <cassert>
 #include <cinttypes>
 #include <cstddef>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -123,6 +124,17 @@ int64_t llama_time_us(void) {
 
 // returns true on success
 static bool llama_prepare_model_devices(const llama_model_params & params, llama_model * model) {
+    const bool experimental_nemotron_h_moe_tensor =
+        model->arch == LLM_ARCH_NEMOTRON_H_MOE && getenv("LLAMA_TENSOR_SPLIT_EXPERIMENTAL") != nullptr;
+
+    if (params.split_mode == LLAMA_SPLIT_MODE_TENSOR && !llm_arch_supports_sm_tensor(model->arch) && !experimental_nemotron_h_moe_tensor) {
+        throw std::runtime_error(std::string("LLAMA_SPLIT_MODE_TENSOR not implemented for architecture '") + llm_arch_name(model->arch) + "'");
+    }
+
+    if (params.split_mode == LLAMA_SPLIT_MODE_TENSOR && experimental_nemotron_h_moe_tensor) {
+        LLAMA_LOG_WARN("%s: enabling experimental tensor split support for architecture '%s'\n", __func__, llm_arch_name(model->arch));
+    }
+
     // create list of devices to use with this model
     if (params.devices) {
         if (params.split_mode == LLAMA_SPLIT_MODE_TENSOR) {

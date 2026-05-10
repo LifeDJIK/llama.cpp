@@ -356,6 +356,7 @@ extern "C" {
     //
 
 #define GGML_BACKEND_META_MAX_DEVICES 16
+#define GGML_BACKEND_META_MAX_SEGMENTS 16
 
     enum ggml_backend_meta_split_axis {
         // tensor split by tensor dimensions:
@@ -385,8 +386,14 @@ extern "C" {
         //     the outer/inner loops are over segments/devices like [seg0_dev0, seg0_dev1, seg1_dev0, seg1_dev1],
         //   - for example, a transformer may have a fused QKV matrix rather than 3 matrices, those would be 3 separate segments
         //     that each need to be split individually across devices so that each device gets a slice of Q, K, and V
-        int64_t  ne[16*GGML_BACKEND_META_MAX_DEVICES];
+        int64_t  ne[GGML_BACKEND_META_MAX_SEGMENTS*GGML_BACKEND_META_MAX_DEVICES];
         uint32_t n_segments;
+
+        // Optional per-segment metadata used for packed outputs.
+        // When callers do not populate these fields, the meta backend derives
+        // default values from `axis`, `ne`, and the tensor layout.
+        enum ggml_backend_meta_split_axis segment_axes[GGML_BACKEND_META_MAX_SEGMENTS];
+        uint64_t segment_offsets[GGML_BACKEND_META_MAX_SEGMENTS];
     };
 
     // function to assign split states for statically allocated tensors, compute tensor split states will be assigned to be compatible:
