@@ -1329,6 +1329,10 @@ private:
             // TODO: getting post/pre sampling logits is not yet supported with backend sampling
             backend_sampling &= !need_logits;
 
+            // Backend sampling is not safe with tensor split yet (can crash on streaming paths).
+            // Keep host-side sampling for correctness.
+            backend_sampling &= params_base.split_mode != LLAMA_SPLIT_MODE_TENSOR;
+
             // TODO: tmp until backend sampling is fully implemented
             if (backend_sampling) {
                 llama_set_sampler(ctx, slot.id, common_sampler_get(slot.smpl.get()));

@@ -541,21 +541,27 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(co
         if (scalar_only && ret.axis >= 0 && ret.axis < GGML_MAX_DIMS) {
             ret = split_state_default(GGML_BACKEND_SPLIT_AXIS_UNKNOWN);
         }
-        // Fallback: if split state cannot be determined, use mirrored (conservative correctness-first).
-        // This handles edge cases in streaming/progress subgraphs where sources are empty or mismatched.
         if (ret.axis == GGML_BACKEND_SPLIT_AXIS_UNKNOWN) {
-            ret = split_state_default(GGML_BACKEND_SPLIT_AXIS_MIRRORED);
+            GGML_LOG_ERROR("handle_generic unsupported: dst=%s op=%s scalar_only=%d src0=%s/%s src1=%s/%s src2=%s/%s src3=%s/%s\n",
+                    tensor->name,
+                    ggml_op_name(tensor->op),
+                    scalar_only,
+                    tensor->src[0] ? tensor->src[0]->name : "<null>",
+                    tensor->src[0] ? ggml_backend_meta_split_axis_name(src_ss[0].axis) : "<null>",
+                    tensor->src[1] ? tensor->src[1]->name : "<null>",
+                    tensor->src[1] ? ggml_backend_meta_split_axis_name(src_ss[1].axis) : "<null>",
+                    tensor->src[2] ? tensor->src[2]->name : "<null>",
+                    tensor->src[2] ? ggml_backend_meta_split_axis_name(src_ss[2].axis) : "<null>",
+                    tensor->src[3] ? tensor->src[3]->name : "<null>",
+                    tensor->src[3] ? ggml_backend_meta_split_axis_name(src_ss[3].axis) : "<null>");
         }
+        GGML_ASSERT(ret.axis != GGML_BACKEND_SPLIT_AXIS_UNKNOWN);
         return ret;
     };
 
     // Some ops process data on a per-row bases:
     auto handle_per_row = [&](const std::vector<ggml_backend_meta_split_state> & src_ss) -> ggml_backend_meta_split_state {
-        // Per-row ops typically operate on axis-1-or-higher splits.
-        // If src0 is axis-0 (per-row partition), the op broadcasts across rows and produces mirrored.
-        if (src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_0) {
-            return split_state_default(GGML_BACKEND_SPLIT_AXIS_MIRRORED);
-        }
+        GGML_ASSERT(src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0);
         return src_ss[0];
     };
 
@@ -605,12 +611,19 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(co
             ret.n_segments = 1;
             return ret;
         }
+        if (src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_0 && src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED) {
+            // Row-split lhs times mirrored rhs preserves row-split on output.
+            ggml_backend_meta_split_state ret = src_ss[0];
+            ret.n_segments = 1;
+            return ret;
+        }
         if (src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_0 && src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_0) {
             GGML_ASSERT(split_states_equal(src_ss[0], src_ss[1]));
             return split_state_default(assume_sync ? GGML_BACKEND_SPLIT_AXIS_MIRRORED : GGML_BACKEND_SPLIT_AXIS_PARTIAL);
         }
+        GGML_LOG_ERROR("handle_mul_mat unsupported: tensor=%s src_axes={%d,%d}\n",
+            tensor->name, (int) src_ss[0].axis, (int) src_ss[1].axis);
         GGML_ABORT("fatal error");
-        //return {GGML_BACKEND_SPLIT_AXIS_UNKNOWN, {0}, 1};
     };
 
     auto handle_cpy = [&](const std::vector<ggml_backend_meta_split_state> & src_ss) -> ggml_backend_meta_split_state {
